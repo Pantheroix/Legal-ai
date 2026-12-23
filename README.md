@@ -6,7 +6,7 @@
 
 ## 📌 Overview
 
-LawGlider is an AI-powered multilingual legal accessibility platform using OLLAMA PHI3 MINI designed to bridge India's legal and governance communication gap. Millions of citizens struggle with legal documents, government schemes, and public services due to language barriers, legal jargon, lack of digital literacy, and unaffordable legal counsel.
+LawGlider is an AI-powered multilingual legal accessibility platform using Google Gemini designed to bridge India's legal and governance communication gap. Millions of citizens struggle with legal documents, government schemes, and public services due to language barriers, legal jargon, lack of digital literacy, and unaffordable legal counsel.
 
 LawGlider solves this problem by combining:
 
@@ -142,6 +142,17 @@ Based on:
 
 # ⚙️ Tech Stack
 
+## Run locally
+
+Install Node.js 20.19+ or 22.12+ and get a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey). The application runs locally, while Gemini requests require an internet connection.
+
+1. Copy `server/.env.example` to `server/.env` and set `GEMINI_API_KEY` (or update the existing file).
+2. In a terminal, run `cd server`, `npm install`, and `npm run dev`.
+3. In a second terminal, run `cd client`, `npm install`, and `npm run dev`.
+4. Open the localhost URL printed by Vite (usually http://localhost:5173). The API runs at http://localhost:8787.
+
+Previously uploaded documents with Ollama embeddings must be uploaded again. Gemini API usage is subject to your account's quotas and pricing. Uploaded text is sent to Google's API.
+
 ## Frontend
 - React.js
 - HTML
@@ -152,8 +163,7 @@ Based on:
 - Express.js
 
 ## AI & NLP
-- Ollama
-- Gemini/OpenAI APIs
+- Gemini API
 
 ## Translation
 - Google Translate API

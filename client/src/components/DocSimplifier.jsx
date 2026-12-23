@@ -20,6 +20,7 @@ function DocSimplifier() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [uploadProgress, setUploadProgress] = useState("");
   const STORAGE_KEY = "legal-ai-document";
   const [analysisResult, setAnalysisResult] = useState(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -51,6 +52,14 @@ function DocSimplifier() {
     setAnalysisStreamText("");
     setQaResult(null);
     setIsUploading(true);
+    setUploadProgress("Uploading and reading PDF...");
+    const controller = new AbortController();
+    let timeout;
+    const resetTimeout = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => controller.abort(), 180000);
+    };
+    resetTimeout();
 
     try {
       const formData = new FormData();
@@ -60,6 +69,7 @@ function DocSimplifier() {
         method: "POST",
         headers: { Accept: "text/event-stream" },
         body: formData,
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -81,11 +91,15 @@ function DocSimplifier() {
       let partialJson = "";
 
       const flushEvent = () => {
-        const data = eventData.trim();
+        const data = eventData.endsWith("\n") ? eventData.slice(0, -1) : eventData;
         eventData = "";
         if (!data) return;
 
-        if (eventType === "done") {
+        if (eventType === "error") {
+          throw new Error(data);
+        } else if (eventType === "progress") {
+          setUploadProgress(data);
+        } else if (eventType === "done") {
           try {
             const payload = JSON.parse(data);
             setAnalysisResult(payload);
@@ -116,6 +130,7 @@ function DocSimplifier() {
         const { done, value } = await reader.read();
         if (done) break;
 
+        resetTimeout();
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop();
@@ -127,7 +142,7 @@ function DocSimplifier() {
           }
 
           if (line.startsWith("data:")) {
-            eventData += line.slice(5).trim() + "\n";
+            eventData += line.slice(5).replace(/^ /, "") + "\n";
             continue;
           }
 
@@ -141,13 +156,17 @@ function DocSimplifier() {
         if (buffer.startsWith("event:")) {
           eventType = buffer.slice(6).trim();
         } else if (buffer.startsWith("data:")) {
-          eventData += buffer.slice(5).trim() + "\n";
+          eventData += buffer.slice(5).replace(/^ /, "") + "\n";
         }
         flushEvent();
       }
     } catch (error) {
-      setUploadError(error.message || "Upload failed.");
+      setUploadError(error.name === "AbortError"
+        ? "Processing timed out. Please try again or upload a shorter PDF."
+        : error.message || "Upload failed.");
     } finally {
+      clearTimeout(timeout);
+      setUploadProgress("");
       setIsUploading(false);
     }
   }
@@ -227,7 +246,7 @@ function DocSimplifier() {
         </h3>
         <p className="section-subtitle">
           Upload a legal PDF to generate a simplified explanation, key clauses,
-          obligations, rights, risks, and procedural guidance using local AI.
+          obligations, rights, risks, and procedural guidance using Gemini.
         </p>
 
         <form onSubmit={handleUpload} className="upload-form">
@@ -267,6 +286,8 @@ function DocSimplifier() {
             Selected file: <strong>{selectedFile.name}</strong>
           </p>
         )}
+
+        {isUploading && <p className="small text-secondary mt-2" role="status">{uploadProgress}</p>}
 
         {uploadError && (
           <div className="error-box" role="alert">
@@ -437,57 +458,51 @@ function DocSimplifier() {
       )}
 
       {analysisResult?.documentId && (
-        <div
-          className="rounded-4 p-4 p-md-5 bg-white"
-          style={{ border: "1px solid #d8e4ff" }}
-        >
-          <h4 className="h5 mb-3" style={{ color: "#1d3557" }}>
-            Ask Follow-up Questions
-          </h4>
-          <form
-            onSubmit={handleAskQuestion}
-            className="d-flex flex-column flex-md-row gap-2"
-          >
-            <input
-              type="text"
-              class="form-control"
-              aria-label="default input example"
-              className="custom-input"
-              placeholder="Example: What termination clauses should I be careful about?"
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-              disabled={isAsking}
-            />
-            <button
-              type="submit"
-              className="btn btn-info"
-              disabled={isAsking || !question.trim()}
-            >
-              {isAsking ? "Asking..." : "Ask"}
-            </button>
+        <section className="followup-card" aria-labelledby="followup-title">
+          <div className="followup-heading">
+            <span className="followup-icon" aria-hidden="true">?</span>
+            <div>
+              <p className="followup-eyebrow">YOUR DOCUMENT ASSISTANT</p>
+              <h4 id="followup-title">Ask a follow-up question</h4>
+              <p>Get a short answer based on your uploaded document.</p>
+            </div>
+          </div>
+          <form onSubmit={handleAskQuestion} className="followup-form">
+            <label className="followup-label" htmlFor="document-question">Your question</label>
+            <div className="followup-input-row">
+              <input
+                id="document-question"
+                type="text"
+                placeholder="e.g. What is this document about?"
+                value={question}
+                onChange={(event) => setQuestion(event.target.value)}
+                disabled={isAsking}
+              />
+              <button type="submit" disabled={isAsking || !question.trim()}>
+                {isAsking ? "Finding answer..." : "Ask question"} <span aria-hidden="true">?</span>
+              </button>
+            </div>
           </form>
 
           {qaResult?.answer && (
-            <div className="ai-answer-box mt-3">
-              <h5 className="h6 mb-2">AI Answer</h5>
-              <p className="mb-3">{qaResult.answer}</p>
-              {qaResult.citations?.length ? (
-                <>
-                  <p className="small fw-semibold text-secondary mb-1">
-                    References
-                  </p>
-                  <ul className="mb-0 ps-3">
+            <div className="followup-answer" aria-live="polite">
+              <div className="followup-answer-heading"><span aria-hidden="true">?</span> Answer</div>
+              <p>{qaResult.answer.replace(/\*\*/g, "").replace(/^\s*#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+/gm, "? ")}</p>
+              {qaResult.citations?.length > 0 && (
+                <details className="followup-sources">
+                  <summary>View related document excerpts <span>({qaResult.citations.length})</span></summary>
+                  <ul>
                     {qaResult.citations.map((citation, index) => (
                       <li key={`${citation.chunk_id}-${index}`}>
-                        <strong>{citation.chunk_id}:</strong> {citation.quote}
+                        <strong>{citation.chunk_id}</strong><p>{citation.quote}</p>
                       </li>
                     ))}
                   </ul>
-                </>
-              ) : null}
+                </details>
+              )}
             </div>
           )}
-        </div>
+        </section>
       )}
     </div>
   );

@@ -163,3 +163,28 @@
         padding: 30px;
     }
 }
+.feature-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 10px 18px;
+    border: 1px solid #d9e2eb;
+    border-radius: 999px;
+    background: #f5f8fb;
+    color: #1d3557;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.feature-link:hover {
+    background: #e9f0f7;
+    border-color: #b9cbdc;
+    transform: translateY(-2px);
+}
+
+.feature-link:focus-visible {
+    outline: 3px solid #8eb4d7;
+    outline-offset: 3px;
+}

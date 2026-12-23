@@ -5,7 +5,7 @@ import path from "node:path";
 import pdfParse from "@cedrugs/pdf-parse";
 import { Router } from "express";
 
-import { CHUNK_OVERLAP, CHUNK_SIZE, MAX_CHUNKS } from "../config/index.js";
+import { CHUNK_OVERLAP, CHUNK_SIZE, MAX_CHUNKS, GEMINI_EMBED_MODEL } from "../config/index.js";
 import { upload } from "../middleware/upload.js";
 import { embedTexts } from "../services/embeddingService.js";
 import {
@@ -59,9 +59,25 @@ documentRouter.post(
         return;
       }
 
-      const embeddings = await embedTexts(docChunks.map((chunk) => chunk.text));
+      const wantsStream =
+        String(req.query?.stream || "").toLowerCase() === "true" ||
+        String(req.headers.accept || "").includes("text/event-stream");
+      if (wantsStream) {
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("Connection", "keep-alive");
+        res.flushHeaders?.();
+      }
+      const embeddings = await embedTexts(
+        docChunks.map((chunk) => chunk.text),
+        "RETRIEVAL_DOCUMENT",
+        (completed, total) => {
+          if (wantsStream) sendSse(res, "progress", `Indexing document: ${completed} of ${total} sections processed.`);
+        },
+      );
       const vectorRecord = {
         documentId,
+        embeddingModel: GEMINI_EMBED_MODEL,
         fileName: req.file.originalname,
         filePath: req.file.path || "",
         textLength: extractedText.length,
@@ -80,16 +96,8 @@ documentRouter.post(
       const clientVectorRecord = { ...vectorRecord };
       delete clientVectorRecord.filePath;
 
-      const wantsStream =
-        String(req.query?.stream || "").toLowerCase() === "true" ||
-        String(req.headers.accept || "").includes("text/event-stream");
-
       if (wantsStream) {
-        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-        res.setHeader("Cache-Control", "no-cache");
-        res.setHeader("Connection", "keep-alive");
-        res.flushHeaders?.();
-
+        sendSse(res, "progress", "Generating document analysis with Gemini...");
         const analysis = await streamLegalAnalysis(vectorRecord, (chunk) => {
           sendSse(res, "delta", chunk);
         });
@@ -126,6 +134,11 @@ documentRouter.post(
         vectorRecord: clientVectorRecord,
       });
     } catch (error) {
+      if (res.headersSent) {
+        sendSse(res, "error", error.message || "Failed to process the uploaded PDF.");
+        res.end();
+        return;
+      }
       res.status(500).json({
         error: error.message || "Failed to process the uploaded PDF.",
       });

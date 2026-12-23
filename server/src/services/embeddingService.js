@@ -1,41 +1,25 @@
-import { OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL } from "../config/index.js";
-import { fetchJson } from "../utils/http.js";
+import { GEMINI_EMBED_MODEL } from "../config/index.js";
+import { getGeminiClient } from "./geminiClient.js";
 
-export async function embedTexts(texts) {
+export async function embedTexts(texts, taskType = "RETRIEVAL_DOCUMENT", onProgress = () => {}) {
   if (!Array.isArray(texts) || texts.length === 0) return [];
-
-  const batchSize = 20;
   const vectors = [];
-
-  for (let i = 0; i < texts.length; i += batchSize) {
-    const batch = texts.slice(i, i + batchSize);
-    const response = await fetchJson(`${OLLAMA_BASE_URL}/api/embed`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "ngrok-skip-browser-warning": "true",
-      },
-      body: JSON.stringify({
-        model: OLLAMA_EMBED_MODEL,
-        input: batch,
-        truncate: true,
-      }),
+  for (let i = 0; i < texts.length; i += 20) {
+    const batch = texts.slice(i, i + 20);
+    onProgress(i, texts.length);
+    const response = await getGeminiClient().models.embedContent({
+      model: GEMINI_EMBED_MODEL, contents: batch, config: { taskType, abortSignal: AbortSignal.timeout(60000) },
     });
-
-    const embeddings = response?.embeddings;
-    if (!Array.isArray(embeddings) || embeddings.length !== batch.length) {
-      throw new Error(
-        "Embedding generation failed. Ensure Ollama embedding model is available .",
-      );
+    const embeddings = response.embeddings?.map((item) => item.values);
+    if (!embeddings || embeddings.length !== batch.length || embeddings.some((v) => !Array.isArray(v) || !v.length)) {
+      throw new Error("Gemini embedding generation failed.");
     }
-
     vectors.push(...embeddings);
   }
-
   return vectors;
 }
 
 export async function embedSingle(text) {
-  const [vector] = await embedTexts([text]);
+  const [vector] = await embedTexts([text], "RETRIEVAL_QUERY");
   return vector;
 }

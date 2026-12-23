@@ -32,14 +32,9 @@ function loadDotEnv() {
 loadDotEnv();
 
 export const PORT = Number(process.env.PORT || 8787);
-export const OLLAMA_BASE_URL =
-  process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434";
-export const OLLAMA_CHAT_MODEL =
-  process.env.OLLAMA_CHAT_MODEL || "leagal-qa-model";
-export const OLLAMA_EMBED_MODEL =
-  process.env.OLLAMA_EMBED_MODEL || "nomic-embed-text";
 export const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
-export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
+export const GEMINI_EMBED_MODEL = process.env.GEMINI_EMBED_MODEL || "gemini-embedding-001";
 export const TUNNEL_USER_AGENT = process.env.TUNNEL_USER_AGENT || "Mozilla/5.0";
 
 export let STORAGE_DIR = path.join(SERVER_ROOT, "storage");

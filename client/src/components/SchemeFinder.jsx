@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../AuthContext";
 import { useTranslation } from "../i18n/LanguageContext";
 import "../css/SchemeFinder.css";
 const quickFilters = [
@@ -56,6 +58,7 @@ const languageNames = {
 
 function SchemeFinder() {
   const { language, t } = useTranslation();
+  const { user } = useAuth();
   const [query, setQuery] = useState("");
   const [state, setState] = useState("");
   const [category, setCategory] = useState("");
@@ -122,6 +125,7 @@ function SchemeFinder() {
 
   return (
     <div className="scheme-page">
+      <Link className="scheme-back-link" to={user ? "/dashboard" : "/"}>? {user ? "Dashboard" : "Home"}</Link>
       <div className="scheme-header">
         <h1 className="scheme-title">{t("scheme.title")}</h1>
 

@@ -7,7 +7,8 @@ export async function fetchJson(url, options = {}) {
       : options.headers || {};
 
   const headers = {
-    "User-Agent": TUNNEL_USER_AGENT,
+    "Content-Type": "application/json", // ✅ always set
+    "User-Agent": TUNNEL_USER_AGENT, // ✅ always set
     ...existingHeaders,
   };
 

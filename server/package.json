@@ -1,7 +1,7 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "description": "Local backend for PDF legal document simplification with RAG + Ollama",
+  "description": "Local backend for PDF legal document simplification with RAG + Gemini",
   "main": "src/index.js",
   "scripts": {
     "dev": "node src/index.js",

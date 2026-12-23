@@ -1,229 +1,51 @@
-import {
-  LEGAL_OUTPUT_SCHEMA,
-  OLLAMA_BASE_URL,
-  OLLAMA_CHAT_MODEL,
-  TUNNEL_USER_AGENT,
-  TOP_K,
-} from "../config/index.js";
-import { fetchJson } from "../utils/http.js";
+import { GEMINI_EMBED_MODEL, LEGAL_OUTPUT_SCHEMA, TOP_K } from "../config/index.js";
 import { arrayOrEmpty, parseModelJson, shorten } from "../utils/text.js";
 import { embedSingle } from "./embeddingService.js";
+import { generateContent, streamContent } from "./geminiClient.js";
 
-export async function generateLegalAnalysis(vectorRecord) {
-  const focusQuery =
-    "summarize legal document key legal points important clauses obligations rights risks legal procedure stages and next actions";
-  const topChunks = await retrieveRelevantChunks(
-    vectorRecord,
-    focusQuery,
-    TOP_K,
-  );
+const focusQuery = "summarize legal document key legal points important clauses obligations rights risks legal procedure stages and next actions";
 
-  const context = topChunks
-    .map((chunk) => `${chunk.id}\n${chunk.text}`)
-    .join("\n\n---\n\n");
+async function analysisInput(record) {
+  const chunks = await retrieveRelevantChunks(record, focusQuery, TOP_K);
+  const context = chunks.map((chunk) => `${chunk.id}\n${chunk.text}`).join("\n\n---\n\n");
+  return { chunks, prompt: `Use only the provided chunk context from the uploaded legal PDF. Write in beginner-friendly plain English. Always include citations using provided chunk IDs.\n\nChunk context:\n${context}` };
+}
 
-  const prompt = [
-    "You are a legal education assistant.",
-    "Use only the provided chunk context from the uploaded legal PDF.",
-    "Write in beginner-friendly plain English.",
-    "Always include citations using provided chunk IDs.",
-    "",
-    "Return strictly valid JSON that follows the schema in `format`.",
-    "",
-    "Chunk context:",
-    context,
-  ].join("\n");
+const analysisConfig = {
+  systemInstruction: "You explain legal documents in educational form, not as final legal advice.",
+  responseMimeType: "application/json",
+  responseJsonSchema: LEGAL_OUTPUT_SCHEMA,
+};
 
-  const response = await fetchJson(`${OLLAMA_BASE_URL}/api/chat`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "ngrok-skip-browser-warning": "true",
-    },
-    body: JSON.stringify({
-      model: OLLAMA_CHAT_MODEL,
-      stream: false,
-      format: LEGAL_OUTPUT_SCHEMA,
-      options: { temperature: 0.2 },
-      messages: [
-        {
-          role: "system",
-          content:
-            "You explain legal documents in educational form, not as final legal advice.",
-        },
-        { role: "user", content: prompt },
-      ],
-    }),
+export async function generateLegalAnalysis(record) {
+  const { chunks, prompt } = await analysisInput(record);
+  return normalizeAnalysis(parseModelJson(await generateContent(prompt, analysisConfig)), chunks);
+}
+
+export async function streamLegalAnalysis(record, onDelta) {
+  const { chunks, prompt } = await analysisInput(record);
+  return normalizeAnalysis(parseModelJson(await streamContent(prompt, analysisConfig, onDelta)), chunks);
+}
+
+export async function answerQuestionWithRag(record, question) {
+  const chunks = await retrieveRelevantChunks(record, question, TOP_K);
+  const context = chunks.map((chunk) => `${chunk.id}\n${chunk.text}`).join("\n\n---\n\n");
+  const answer = await generateContent(`Question: ${question}\n\nContext chunks:\n${context}`, {
+    systemInstruction: "Answer the question using only the supplied document context. Give a concise, direct answer in plain English, ideally 2?4 short sentences and no more than 100 words. For a summary question, describe only the main purpose and most important points. Include relevant chunk citations like [chunk-3]. Use plain text without Markdown or bullet lists. If the answer is not in the context, say so.",
   });
-
-  const raw = response?.message?.content || "";
-  const parsed = parseModelJson(raw);
-  return normalizeAnalysis(parsed, topChunks);
+  return { answer, citations: chunks.map((chunk) => ({ chunk_id: chunk.id, quote: shorten(chunk.text, 280) })) };
 }
 
-export async function streamLegalAnalysis(vectorRecord, onDelta) {
-  const focusQuery =
-    "summarize legal document key legal points important clauses obligations rights risks legal procedure stages and next actions";
-  const topChunks = await retrieveRelevantChunks(
-    vectorRecord,
-    focusQuery,
-    TOP_K,
-  );
-
-  const context = topChunks
-    .map((chunk) => `${chunk.id}\n${chunk.text}`)
-    .join("\n\n---\n\n");
-
-  const prompt = [
-    "You are a legal education assistant.",
-    "Use only the provided chunk context from the uploaded legal PDF.",
-    "Write in beginner-friendly plain English.",
-    "Always include citations using provided chunk IDs.",
-    "",
-    "Return strictly valid JSON that follows the schema in `format`.",
-    "",
-    "Chunk context:",
-    context,
-  ].join("\n");
-
-  const response = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "User-Agent": TUNNEL_USER_AGENT,
-      "ngrok-skip-browser-warning": "true",
-    },
-    body: JSON.stringify({
-      model: OLLAMA_CHAT_MODEL,
-      stream: true,
-      format: LEGAL_OUTPUT_SCHEMA,
-      options: { temperature: 0.2 },
-      messages: [
-        {
-          role: "system",
-          content:
-            "You explain legal documents in educational form, not as final legal advice.",
-        },
-        { role: "user", content: prompt },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    throw new Error(body || `Ollama responded with status ${response.status}`);
+async function retrieveRelevantChunks(record, query, limit) {
+  if (record.embeddingModel !== GEMINI_EMBED_MODEL) {
+    throw new Error("This document uses an older or different embedding model. Please upload the PDF again.");
   }
-
-  if (!response.body) {
-    throw new Error("Ollama did not return a readable stream.");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-  let raw = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop();
-
-    for (const line of lines) {
-      const chunk = parseModelStreamLine(line);
-      if (!chunk) continue;
-      raw += chunk;
-      onDelta(chunk);
-    }
-  }
-
-  if (buffer.trim()) {
-    const chunk = parseModelStreamLine(buffer);
-    if (chunk) {
-      raw += chunk;
-      onDelta(chunk);
-    }
-  }
-
-  const parsed = parseModelJson(raw);
-  return normalizeAnalysis(parsed, topChunks);
-}
-
-function parseModelStreamLine(line) {
-  const trimmed = String(line).trim();
-  if (!trimmed || trimmed === "[DONE]") return "";
-
-  const payload = trimmed.startsWith("data:")
-    ? trimmed.slice(5).trim()
-    : trimmed;
-
-  if (!payload) return "";
-
-  try {
-    const parsed = JSON.parse(payload);
-    return (
-      parsed.response?.delta?.content ||
-      parsed.delta?.content ||
-      parsed.text ||
-      parsed.output ||
-      ""
-    );
-  } catch {
-    return payload;
-  }
-}
-
-export async function answerQuestionWithRag(vectorRecord, question) {
-  const topChunks = await retrieveRelevantChunks(vectorRecord, question, TOP_K);
-  const context = topChunks
-    .map((chunk) => `${chunk.id}\n${chunk.text}`)
-    .join("\n\n---\n\n");
-
-  const response = await fetchJson(`${OLLAMA_BASE_URL}/api/chat`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "ngrok-skip-browser-warning": "true",
-    },
-    body: JSON.stringify({
-      model: OLLAMA_CHAT_MODEL,
-      stream: false,
-      options: { temperature: 0.2 },
-      messages: [
-        {
-          role: "system",
-          content:
-            "You answer legal document questions clearly for beginners and include chunk citations like [chunk-3].",
-        },
-        {
-          role: "user",
-          content: `Question: ${question}\n\nContext chunks:\n${context}`,
-        },
-      ],
-    }),
-  });
-
-  return {
-    answer: response?.message?.content || "No answer generated.",
-    citations: topChunks.map((chunk) => ({
-      chunk_id: chunk.id,
-      quote: shorten(chunk.text, 280),
-    })),
-  };
-}
-
-async function retrieveRelevantChunks(vectorRecord, query, limit) {
   const queryVector = await embedSingle(query);
-
-  return vectorRecord.chunks
-    .map((chunk) => ({
-      ...chunk,
-      score: cosineSimilarity(queryVector, chunk.embedding),
-    }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+  if (!record.chunks?.every((chunk) => Array.isArray(chunk.embedding) && chunk.embedding.length === queryVector.length)) {
+    throw new Error("Document embeddings are incompatible. Please upload the PDF again.");
+  }
+  return record.chunks.map((chunk) => ({ ...chunk, score: cosineSimilarity(queryVector, chunk.embedding) }))
+    .sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
 function cosineSimilarity(a, b) {

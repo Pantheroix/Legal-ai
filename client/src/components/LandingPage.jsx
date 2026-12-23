@@ -1,6 +1,7 @@
 import ChatBot from "./ChatBot";
 import { useNavigate } from "react-router-dom";
 import "../css/LandingPage.css";
+import "../css/Auth.css";
 
 function LandingPage() {
   const navigate = useNavigate();
@@ -11,6 +12,7 @@ function LandingPage() {
         {/* Navbar */}
         <nav className="navbar">
           <h1 className="logo">LAWGLIDER</h1>
+          <div className="nav-account"><button onClick={() => navigate("/login")}>Log in</button><button onClick={() => navigate("/signup")}>Sign up</button></div>
         </nav>
 
         {/* Hero Section */}
@@ -25,7 +27,7 @@ function LandingPage() {
             <div className="hero-buttons">
               <button
                 className="hero-btn primary-btn"
-                onClick={() => navigate("/dashboard")}
+                onClick={() => navigate("/dashboard/documents")}
               >
                 Doc Simplifier
               </button>
@@ -71,7 +73,7 @@ function LandingPage() {
             </p>
             <button
               className="feature-link"
-              onClick={() => navigate("/dashboard")}
+              onClick={() => navigate("/dashboard/documents")}
             >
               Try it →
             </button>
